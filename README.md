@@ -1,8 +1,15 @@
 # Flat Ledger
 
-A dashboard for a shared flat's Splitwise group: search and filter every expense, see what was
-bought for the flat (cookware, appliances, keys…), and work out a fair move-out buyout for those
-setup items with straight-line depreciation from each purchase date.
+Two dashboards for a shared flat's Splitwise group:
+
+- **Flat Ledger** (`index.html`): search and filter every expense, see what was bought for the flat
+  (cookware, appliances, keys…), and work out a fair move-out buyout for those setup items with
+  straight-line depreciation from each purchase date.
+- **Spending Analytics** (`analytics.html`): monthly spending by category, the trend against the year
+  before, cost per person, electricity through the year, who paid upfront against their share, and
+  the biggest and most frequent expenses. Filter by period, person and category.
+
+Both pages use the same file: pick it on either one.
 
 **Live:** https://pranjalg8.github.io/splitwise-dashboard/
 
@@ -24,5 +31,6 @@ flat's export, so other groups will want to adjust the `SETUP` list and the `RUL
 
 ## Files
 
-- `docs/index.html`: the page (calculations, drawing and controls)
+- `docs/index.html`: the Flat Ledger page (calculations, drawing and controls)
+- `docs/analytics.html`: the Spending Analytics page
 - `docs/dash.js`: a small runtime that re-runs the calculations and redraws when data or filters change

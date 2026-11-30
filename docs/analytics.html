@@ -1,0 +1,1017 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spending Analytics</title>
+<meta name="description" content="Monthly trends, categories, cost per person and who paid, from a Splitwise flat export. Runs entirely in your browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232f6f5e'/><path d='M8 23V12l8-5 8 5v11h-5v-6h-6v6z' fill='white'/></svg>">
+<style>
+:root {
+  color-scheme: light;
+  --font-anthropic-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-anthropic-serif: ui-serif, Georgia, "Times New Roman", serif;
+  --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 14px; --cds-gap-lg: 20px; --cds-gap-xl: 36px;
+  --cds-pad-lg: 16px; --cds-radius: 8px;
+  --cds-font-size-title: 30px; --cds-font-size-heading: 21px; --cds-font-size-body: 15px; --cds-font-size-caption: 13px;
+  --cds-font-weight-medium: 600;
+  --color-bg: #faf9f6; --color-panel: #ffffff; --color-fg: #1d1d1b; --color-fg-muted: #66645e; --color-border-line: #e3e0d8;
+  --color-ok: #2f7a4f; --color-bad: #b4442f; --color-warn: #a86a12;
+  --chart-1: #2f6f5e; --chart-2: #c27a2c; --chart-3: #5b6fb3; --cds-chart-muted: #dcdcd2;
+  --cds-text-secondary: var(--color-fg-muted); --cds-surface-popover: var(--color-panel); --cds-border: var(--color-border-line);
+  --cds-shadow-popover: 0 6px 20px rgba(0,0,0,.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg: #191917; --color-panel: #23231f; --color-fg: #ecebe6; --color-fg-muted: #a5a39b; --color-border-line: #3a3934;
+    --color-ok: #6cc28f; --color-bad: #ee8a74; --color-warn: #e0a54d;
+    --chart-1: #5fb39b; --chart-2: #e09c50; --chart-3: #8b9de0; --cds-chart-muted: #3d3d37;
+    --cds-shadow-popover: 0 6px 20px rgba(0,0,0,.5);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #191917; --color-panel: #23231f; --color-fg: #ecebe6; --color-fg-muted: #a5a39b; --color-border-line: #3a3934;
+  --color-ok: #6cc28f; --color-bad: #ee8a74; --color-warn: #e0a54d;
+  --chart-1: #5fb39b; --chart-2: #e09c50; --chart-3: #8b9de0; --cds-chart-muted: #3d3d37;
+  --cds-shadow-popover: 0 6px 20px rgba(0,0,0,.5);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); }
+main { max-width: 1180px; margin: 0 auto; padding: 32px 16px 64px; }
+.dash-select { font: inherit; font-size: var(--cds-font-size-body); color: var(--color-fg); background-color: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 6px 10px; max-width: 100%; }
+input[type="file"] { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg); max-width: 100%; }
+.dash-skeleton { opacity: .4; }
+[hidden] { display: none !important; }
+.site-foot { margin-top: 48px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.site-foot a { color: inherit; }
+.site-nav { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 22px; font-size: var(--cds-font-size-caption); }
+.site-nav a { color: var(--color-fg-muted); text-decoration: none; padding-bottom: 3px; border-bottom: 2px solid transparent; }
+.site-nav a:hover { color: var(--color-fg); }
+.site-nav a[aria-current="page"] { color: var(--color-fg); border-bottom-color: var(--chart-1); font-weight: 600; }
+@media (max-width: 600px) { :root { --cds-font-size-title: 25px; --cds-gap-xl: 28px; } }
+.sa { display: flex; flex-direction: column; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+.sa h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; }
+.sa h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; text-wrap: balance; }
+.sa h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: 0; text-wrap: balance; }
+.sa p { margin: 0; max-width: 72ch; line-height: 1.55; }
+.sa-muted { color: var(--color-fg-muted); }
+.sa-small { font-size: var(--cds-font-size-caption); }
+.sa-head { display: flex; flex-direction: column; gap: var(--cds-gap-sm); }
+.sa-section { display: flex; flex-direction: column; gap: var(--cds-gap-md); }
+.sa-controls { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); align-items: flex-end; }
+.sa-controls label { display: flex; flex-direction: column; gap: var(--cds-gap-xs); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); min-width: 0; }
+.sa-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--cds-gap-md); }
+.sa-tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: flex; flex-direction: column; gap: var(--cds-gap-xs); min-width: 0; }
+.sa-big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sa-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.sa-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: flex; flex-direction: column; gap: var(--cds-gap-md); min-width: 0; }
+.sa-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-lg); }
+.sa-grid2 > * { min-width: 0; }
+.sa-chart { position: relative; min-height: 220px; }
+.sa-chart svg { display: block; max-width: 100%; overflow: visible; }
+.sa-chart .tick text, .sa-chart .sa-axis-label { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+.sa-chart .domain { stroke: var(--cds-chart-axis); }
+.sa-chart .tick line { stroke: var(--cds-chart-grid); }
+.sa-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 10px; font-size: var(--cds-font-size-caption); z-index: 5; max-width: 260px; line-height: 1.45; }
+.sa-tip span { display: block; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
+.sa-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.sa-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sa-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.sa-bars { display: flex; flex-direction: column; gap: 6px; }
+.sa-bar { display: grid; grid-template-columns: minmax(96px, 36%) 1fr; gap: var(--cds-gap-sm); align-items: center; font-size: var(--cds-font-size-caption); cursor: pointer; border-radius: 4px; }
+.sa-bar.on .sa-bl { font-weight: var(--cds-font-weight-medium); text-decoration: underline; }
+.sa-bar:hover .sa-bl, .sa-bar:focus-visible .sa-bl { text-decoration: underline; }
+.sa-bar:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.sa-bl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sa-track { position: relative; height: 22px; display: flex; align-items: center; }
+.sa-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.sa-val { position: relative; padding-left: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sa-tablewrap { overflow-x: auto; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
+.sa-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.sa-table th, .sa-table td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+.sa-table th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); background: var(--color-panel); white-space: nowrap; }
+.sa-table td.n, .sa-table th.n { text-align: right; white-space: nowrap; }
+.sa-table tbody tr:last-child td { border-bottom: 0; }
+.sa-heat td.n { position: relative; }
+.sa-pos { color: var(--color-ok); }
+.sa-neg { color: var(--color-bad); }
+.sa-warn { color: var(--color-warn); }
+.sa-btn { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 6px 14px; cursor: pointer; }
+.sa details summary { cursor: pointer; font-weight: var(--cds-font-weight-medium); }
+.sa details p { margin-top: var(--cds-gap-sm); }
+.sa a { color: inherit; }
+
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="dash.js"></script>
+<script>
+// What this page keeps, all in this browser's localStorage.
+window.b71 = window.b71 || {};
+b71.firstMember = () => {
+  const m = dash.data('members');
+  const cur = (m.data || []).find((x) => x.current) || (m.data || [])[0];
+  return cur ? cur.member : '';
+};
+b71.store = (() => {
+  const K = { file: 'ledger.file', name: 'ledger.name', edits: 'ledger.edits', asof: 'ledger.asof' };
+  const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const set = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+  const del = (k) => { try { localStorage.removeItem(k); } catch (e) {} };
+  // Starting edits for the B-71 export these rules were written for: the AC install and the
+  // move-in Amazon orders are left out of the setup items. They match no rows in other exports.
+  const START = { 'e20211128-1kn0fo0': false, 'e20211130-kobs1v': false, 'e20211130-12sg361': false, 'e20240908-4z042j': false, 'e20240909-j4a9zk': false };
+  const edits = () => { try { return { ...START, ...JSON.parse(get(K.edits) || '{}') }; } catch (e) { return { ...START }; } };
+  return {
+    file: () => { const text = get(K.file); return text ? { text, name: get(K.name) || '' } : null; },
+    setFile: (text, name) => set(K.file, text) && set(K.name, name || ''),
+    clearFile: () => { del(K.file); del(K.name); },
+    overrides: () => Object.entries(edits()).map(([id, setup]) => ({ id, setup })),
+    setOverride: (id, setup) => {
+      const all = edits(); all[id] = setup;
+      const ok = set(K.edits, JSON.stringify(all));
+      dash.setRows('overrides', Object.entries(all).map(([i, v]) => ({ id: i, setup: v })));
+      return ok;
+    },
+    asof: () => get(K.asof),
+    setAsof: (v) => set(K.asof, v),
+  };
+})();
+</script>
+</head>
+<body>
+<main>
+<nav class="site-nav" aria-label="Pages"><a href="./">Flat Ledger</a><a href="analytics.html" aria-current="page">Spending Analytics</a></nav>
+
+<div class="sa">
+  <header class="sa-head" id="top">
+    <h1>Spending Analytics</h1>
+    <p data-needs-data hidden>The flat spent <b data-draw="h_total" data-source="headline" data-field="total" data-row="0">—</b> on shared expenses <span data-draw="h_period">—</span>, about <b data-draw="h_month" data-source="headline" data-field="per_month" data-row="0">—</b> a month, or <b data-draw="h_head" data-source="headline" data-field="per_head_month" data-row="0">—</b> per person per month. <span data-draw="h_top">—</span></p>
+    <p class="sa-small sa-muted">From the Splitwise export, not counting settle-ups and payments between flatmates. Setup items and move-out buyouts are on the <a href="./">Flat Ledger</a> page.</p>
+  </header>
+
+  <div class="sa-card" id="data-file">
+    <p class="sa-small" id="sa-has-data" hidden>Data: <b id="sa-file-name">the Splitwise export</b>. It stays in this browser, and the Flat Ledger page uses the same file.</p>
+    <p id="sa-no-data">Pick your flat’s Splitwise export to see the analytics. In Splitwise, open the group, choose <b>Export as spreadsheet</b>, then pick that .csv file here. The file is read in this browser and never leaves your computer.</p>
+    <div class="sa-controls">
+      <label for="sa-file">Splitwise group export (.csv)
+        <input type="file" id="sa-file" accept=".csv,text/csv">
+      </label>
+      <button type="button" class="sa-btn" id="sa-forget" hidden>Forget this file</button>
+    </div>
+    <p class="sa-small sa-neg" id="sa-up-bad" hidden>That file isn’t a Splitwise group export. Its first line should start with Date, Description, Category, Cost, Currency.</p>
+    <p class="sa-small sa-muted" id="sa-up-fail" hidden>Loaded, but this browser wouldn’t keep a copy, so you’ll need to pick the file again next time.</p>
+  </div>
+
+  <div class="sa-controls" id="filters" data-needs-data hidden>
+    <label for="sa-period">Period
+      <select id="sa-period" class="dash-select" data-draw="period_opts" data-source="periods"></select>
+    </label>
+    <label for="sa-who">Amounts for
+      <select id="sa-who" class="dash-select" data-draw="who_opts" data-source="members"></select>
+    </label>
+    <label for="sa-grp">Category
+      <select id="sa-grp" class="dash-select" data-draw="grp_opts" data-source="groups"></select>
+    </label>
+    <button type="button" class="sa-btn" id="sa-reset">Clear filters</button>
+  </div>
+
+  <div class="sa-tiles" id="tiles" data-needs-data hidden>
+    <div class="sa-tile" id="tile-total"><span class="sa-label">Spent in the period</span><span class="sa-big" data-draw="t_total" data-source="headline" data-field="total" data-row="0">—</span><span class="sa-small sa-muted"><span data-draw="t_count" data-source="headline" data-field="expenses" data-row="0">—</span> expenses</span></div>
+    <div class="sa-tile" id="tile-month"><span class="sa-label">Average month</span><span class="sa-big" data-draw="t_month" data-source="headline" data-field="per_month" data-row="0">—</span><span class="sa-small sa-muted">over <span data-draw="t_months" data-source="headline" data-field="months" data-row="0">—</span> months</span></div>
+    <div class="sa-tile" id="tile-head"><span class="sa-label">Per person per month</span><span class="sa-big" data-draw="t_head" data-source="headline" data-field="per_head_month" data-row="0">—</span><span class="sa-small sa-muted">average across the people sharing each month</span></div>
+    <div class="sa-tile" id="tile-trend"><span class="sa-label">Last 12 months vs the 12 before</span><span class="sa-big" data-draw="t_change" data-source="trend" data-field="change_pct" data-row="0">—</span><span class="sa-small sa-muted"><span data-draw="t_last12" data-source="trend" data-field="last12" data-row="0">—</span> vs <span data-draw="t_prev12" data-source="trend" data-field="prev12" data-row="0">—</span>, <span data-draw="t_window">—</span></span></div>
+  </div>
+
+  <section class="sa-section" id="monthly" data-needs-data hidden>
+    <h2>Spending each month</h2>
+    <p class="sa-small sa-muted">Stacked by category. Point at a bar for the month’s breakdown; click one to see that year. The last month is partial: the export ends <span data-draw="last_entry" data-source="headline" data-field="last_date" data-row="0">—</span>.</p>
+    <div class="sa-legend" data-draw="month_legend" data-source="monthly"></div>
+    <div class="sa-chart" data-draw="month_chart" data-source="monthly"></div>
+  </section>
+
+  <section class="sa-section" id="categories" data-needs-data hidden>
+    <h2>Where it goes</h2>
+    <div class="sa-grid2">
+      <div class="sa-card" id="by-category">
+        <h3>By category</h3>
+        <p class="sa-small sa-muted">Click a category to see what is inside it and to filter the rest of the page.</p>
+        <div class="sa-chart" data-draw="group_chart" data-source="groups"></div>
+      </div>
+      <div class="sa-card" id="by-sub">
+        <h3 data-draw="sub_title">—</h3>
+        <div class="sa-tablewrap">
+          <table class="sa-table" data-source="subs" data-row-key="sub">
+            <thead><tr><th data-field="sub">What</th><th class="n" data-field="expenses">Expenses</th><th class="n" data-field="amount">Amount</th><th class="n" data-field="per_month">Per month</th></tr></thead>
+            <tbody data-draw="sub_rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="sa-card" id="group-years">
+      <h3>Monthly average by year</h3>
+      <p class="sa-small sa-muted">Each year’s spending divided by the months it covers, so the partial first and last years compare fairly. Darker cells are bigger. This table ignores the period filter.</p>
+      <div class="sa-tablewrap">
+        <table class="sa-table sa-heat" data-source="group_years" data-row-key="group">
+          <thead data-draw="gy_head"></thead>
+          <tbody data-draw="gy_rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="sa-section" id="patterns" data-needs-data hidden>
+    <h2>Patterns</h2>
+    <div class="sa-grid2">
+      <div class="sa-card" id="per-head">
+        <h3>Cost per person, month by month</h3>
+        <p class="sa-small sa-muted">The month’s spending divided by the number of people who had a share in a whole-flat expense that month. The line is a 3-month average.</p>
+        <div class="sa-chart" data-draw="head_chart" data-source="per_head"></div>
+      </div>
+      <div class="sa-card" id="electricity">
+        <h3>Electricity through the year</h3>
+        <p class="sa-small sa-muted">Average electricity bill for each calendar month, across every year in the export. Bills are dated when they were added, usually for the month before.</p>
+        <div class="sa-chart" data-draw="elec_chart" data-source="electricity"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sa-section" id="people" data-needs-data hidden>
+    <h2>Who paid, who owed</h2>
+    <p class="sa-muted">“Paid upfront” is what each person put down when an expense was added; “their share” is what Splitwise split onto them. The difference is what the others owed them before settle-ups.</p>
+    <div class="sa-tablewrap">
+      <table class="sa-table" data-source="people" data-row-key="member">
+        <thead><tr><th data-field="member">Member</th><th data-field="status">Status</th><th data-field="first">First expense</th><th data-field="last">Last expense</th><th class="n" data-field="paid">Paid upfront</th><th class="n" data-field="share">Their share</th><th class="n" data-field="share_month">Share per month</th><th class="n" data-field="difference">Paid minus share</th></tr></thead>
+        <tbody data-draw="people_rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="sa-section" id="items" data-needs-data hidden>
+    <h2>What gets bought</h2>
+    <div class="sa-grid2">
+      <div class="sa-card" id="recurring">
+        <h3>Most spent on</h3>
+        <p class="sa-small sa-muted">Descriptions grouped after dropping month names and numbers, so “Electricity bill June” and “electricity bill” count together.</p>
+        <div class="sa-tablewrap">
+          <table class="sa-table" data-source="top_items" data-row-key="item">
+            <thead><tr><th data-field="item">Item</th><th data-field="group">Category</th><th class="n" data-field="count">Times</th><th class="n" data-field="amount">Amount</th></tr></thead>
+            <tbody data-draw="item_rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="sa-card" id="biggest">
+        <h3>Biggest single expenses</h3>
+        <div class="sa-tablewrap">
+          <table class="sa-table" data-source="biggest" data-row-key="id">
+            <thead><tr><th data-field="date">Date</th><th data-field="description">Description</th><th data-field="group">Category</th><th class="n" data-field="amount">Amount</th></tr></thead>
+            <tbody data-draw="big_rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <details id="method">
+    <summary>How the numbers are worked out</summary>
+    <p>Categories come from rules on each expense’s description and Splitwise category, the same rules as the Flat Ledger page: settle-ups and transfers first, then repairs, staff, services, utilities, milk subscriptions, leisure, groceries and household supplies. Setup items use the Ledger’s hand-picked list; setup tags you change on the Flat Ledger page are not carried over here.</p>
+    <p>A person’s share of an expense is what Splitwise says they owe for it, and the payer’s share is whatever is left of the cost. “Paid upfront” is their share plus what the others owed them on that expense. Choosing a person under “Amounts for” replaces every expense’s cost with that person’s share of it.</p>
+    <p>“Last 12 months” means the 12 full calendar months before the month of the last entry, since that month is usually incomplete.</p>
+  </details>
+</div>
+
+<script>
+// ---------- data ----------
+dash.loader('ledger', {
+  description: 'Reads the Splitwise group export (CSV): one row per expense or payment, with each member’s net amount; the blank line and the “Total balance” line are skipped.',
+  fn: ({ answer }) => {
+    const text = String(answer || '').replace(/^﻿/, '');
+    const rows = [];
+    let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) {
+        if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (ch === '"') q = false;
+        else cell += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    const header = rows[0] || [];
+    if (header.slice(0, 5).join(',') !== 'Date,Description,Category,Cost,Currency' || header.length < 6) {
+      throw new Error('This file is not a Splitwise group export: its first line should start "Date,Description,Category,Cost,Currency" followed by one column per member.');
+    }
+    const out = [];
+    for (const r of rows.slice(1)) {
+      if (!r[0] || !/^\d{4}-\d{2}-\d{2}$/.test(r[0]) || (r[1] || '').trim() === 'Total balance') continue;
+      const o = { Date: r[0], Description: r[1], Category: r[2], Cost: Number(r[3]), Currency: r[4] };
+      header.slice(5).forEach((h, k) => { o[h] = Number(r[5 + k] || 0); });
+      out.push(o);
+    }
+    return { columns: header, rows: out };
+  },
+});
+
+dash.calc('members', {
+  title: 'Members',
+  description: 'Everyone in the Splitwise group, and whether they still live in the flat (Splitwise marks people who left as removed).',
+  inputs: ['ledger'],
+  fn: (ledger) => Object.keys(ledger[0] || {}).slice(5).map((h) => ({ member: h.replace(/ \(removed\)$/, ''), current: !/ \(removed\)$/.test(h) }))
+    .sort((a, b) => Number(b.current) - Number(a.current)),
+});
+
+dash.calc('expenses', {
+  title: 'Expenses, categorised',
+  description: 'Every expense with its category, who paid, and each member’s share and amount paid upfront; settle-ups and payments between flatmates are left out.',
+  inputs: ['ledger'],
+  fn: (ledger) => {
+    const SETUP = new Set(['2021-11-25|House keys (4x)', '2021-11-28|Amazon orders', '2021-11-30|Amazon (Will update on returns)', '2021-11-30|Amazon orders', '2022-01-17|bedsheet', '2022-07-28|cylinder (2nd backup)', '2022-10-02|Duplicate Keys', '2022-11-14|Toaster', '2023-05-15|Mixer', '2023-10-08|Spice Grinder', '2024-10-26|Pressure cooker', '2022-01-17|Kitchen Scissors', '2022-07-09|gas lighter', '2022-08-01|Big basket groceries, utensils, masalas', '2022-08-11|idly makers', '2023-10-18|steel utensils', '2024-01-03|Peeler', '2024-01-10|aprons -amazon', '2025-09-20|appam tawa', '2025-12-22|amazon - casseroles', '2022-04-12|fridge water bottles', '2022-06-26|Mini Dinner set', '2023-02-22|New cutlery', '2023-10-09|waterbottles', '2023-11-16|Borosil bottle', '2024-07-29|pasta bowls', '2024-10-02|Plates', '2021-12-30|ice box', '2023-07-25|kitchen boxes amazon', '2023-12-18|Fridge whiteboard', '2024-09-23|amazon - butter box', '2025-07-15|Grocery storage box', '2025-08-22|LG fridge tray + basket', '2025-08-25|Fridge cover', '2022-04-11|UPS for router', '2022-12-23|exhaust fan kitchen', '2022-12-24|Socket+MCB', '2024-09-08|glass cutting for AC', '2024-09-09|AC fitting/installation', '2025-06-11|bulbs amazon', '2026-06-29|kitchen tubelights', '2022-01-15|Weighing scale', '2025-09-14|watering/gardening equipments', '2025-12-31|amazon - mopstick', '2021-12-01|Poker chipset', '2022-03-29|Poker set', '2022-10-15|Beer pong glasses', '2024-02-17|Whiskey glasses']);
+    const rx = (p) => new RegExp(p, 'i');
+    const RULES = [
+      ['Transfers & settlements', 'Payment', (d, c) => c === 'Payment'],
+      ['Transfers & settlements', 'Settle-up / transfer', (d, c) => rx('settle|transfer|adjustment|settlement|^kush$').test(d) && !rx('discount').test(d)],
+      ['Repairs & maintenance', 'AC', (d, c) => rx('\\bac\\b').test(d)],
+      ['Repairs & maintenance', 'Repairs', (d, c) => c === 'Maintenance' || rx('repair|mcb|carpenter|toilet pipe|pest control|moving charge|light replacement|tile').test(d)],
+      ['Staff', 'Cook', (d, c) => rx('\\bcook\\b|cook ').test(d)],
+      ['Staff', 'Housekeeping & maid', (d, c) => rx('maid|housekeeping|house cleaning|ashok|kalyan|didi|morning cleaning').test(d)],
+      ['Staff', 'Tips & extras', (d, c) => rx('tips|bartender').test(d)],
+      ['Health & personal', 'Health & personal', (d, c) => c === 'Medical expenses' || rx('pharma|health|haircut').test(d)],
+      ['Cleaning & laundry services', 'Urban Company', (d, c) => rx('\\buc\\b|urban ?c|urbanclap|urbancompany|deep cleaning|tank cleaning').test(d)],
+      ['Cleaning & laundry services', 'Laundry & tailor', (d, c) => rx('fabrico|dry clean|tailor|laundry$').test(d)],
+      ['Utilities', 'Electricity', (d, c) => c === 'Electricity' || rx('e ?-?bill').test(d)],
+      ['Utilities', 'Gas cylinder', (d, c) => (['Heat/gas', 'Gas/fuel'].includes(c) && rx('cylinder|gas').test(d)) || rx('gas refill').test(d)],
+      ['Utilities', 'Internet & phone', (d, c) => rx('jio|wifi|airtel|broadband|internet|recharge mobile').test(d) || (c === 'TV/Phone/Internet' && !rx('milk|country').test(d))],
+      ['Utilities', 'Water', (d, c) => c === 'Water'],
+      ['Utilities', 'Rent', (d, c) => c === 'Rent'],
+      ['Groceries & milk', 'Milk subscriptions', (d, c) => rx('country ?delight|milkbasket|milk basket').test(d)],
+      ['Leisure', 'Smokes & 🍀', (d, c) => rx('cig|mild|esse|🍀|☘️|⚫️|hookah|^#$').test(d) || c === 'Entertainment - Other'],
+      ['Leisure', 'Alcohol', (d, c) => c === 'Liquor' || rx('alc|smirnoff|black label|beer|whisk|vodka|rum\\b').test(d)],
+      ['Leisure', 'Eating out & treats', (d, c) => c === 'Dining out' || rx('pizz|golden dragon|brownie|cake|pastr|thandai|parathe|swiggy pap').test(d)],
+      ['Leisure', 'Games & poker', (d, c) => c === 'Games' || rx('poker').test(d)],
+      ['Leisure', 'Movies & outings', (d, c) => ['Movies', 'Taxi'].includes(c) || rx('movie|ticket|trip|cab|blusmart').test(d)],
+      ['Leisure', 'Gifts & occasions', (d, c) => c === 'Gifts' || rx('gift|farewell|birthday').test(d)],
+      ['Groceries & milk', 'Groceries', (d, c) => ['Groceries', 'Food and drink - Other'].includes(c) || rx('evergreen|evergren|zepto|instamart|blink|dunzo|otip|otipp|paneer|pav\\b|dal\\b|rice|jeera|groc|jiomart|amazon now|fresh terra|elements|peas|capsicum|palak|curd|ketchup|quinoa|safolla|noodles|cashew|biscuit|podi|juice|vyapar|flipkart|swiggy|coal').test(d)],
+      ['Household consumables', 'Cleaning & kitchen supplies', (d, c) => ['Household supplies', 'Cleaning', 'Trash', 'Home - Other'].includes(c) || rx('dish|floor|ariel|detergent|bin bag|dustbin|garbage|tissue|kitchen roll|foil|wrap|mop|all out|handwash|sanitar|supplies|stuff|delivery|amazon').test(d)],
+    ];
+    const classify = (d, c) => { for (const [g, s, t] of RULES) if (t(d, c)) return [g, s]; return ['Other', c || 'Uncategorised']; };
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+    const cols = Object.keys(ledger[0] || {}).slice(5);
+    const members = cols.map((h) => h.replace(/ \(removed\)$/, ''));
+    const seen = new Map();
+    const out = [];
+    for (const r of ledger) {
+      const date = r.Date, desc = String(r.Description || '').trim(), cat = r.Category, cost = Number(r.Cost);
+      const [group, sub] = SETUP.has(date + '|' + desc) ? ['Setup assets', 'Setup items'] : classify(desc, cat);
+      const key = date + '|' + desc + '|' + r2(cost);
+      const n = (seen.get(key) || 0) + 1; seen.set(key, n);
+      if (group === 'Transfers & settlements') continue;
+      const net = cols.map((h) => Number(r[h] || 0));
+      const shares = net.map((v) => (v < 0 ? -v : 0));
+      const payers = net.map((v, k) => (v > 0.005 ? k : -1)).filter((k) => k >= 0);
+      const left = cost - shares.reduce((s, v) => s + v, 0);
+      payers.forEach((k) => { shares[k] += left / payers.length; });
+      const row = { id: 'e' + date.replace(/-/g, '') + '-' + hash(key + '|' + n), date, month: date.slice(0, 7), description: desc, splitwise_category: cat, cost: r2(cost), group, sub,
+        paid_by: payers.map((k) => members[k]).join(' + '), people: shares.filter((v) => v > 0.004).length };
+      members.forEach((m, k) => { row['share ' + m] = r2(shares[k]); row['paid ' + m] = r2(shares[k] + net[k]); });
+      out.push(row);
+    }
+    return out;
+  },
+});
+
+dash.calc('periods', {
+  title: 'Periods',
+  description: 'The periods the page can show: all time, the last 12 full months, and each calendar year in the export.',
+  inputs: ['expenses'],
+  fn: (expenses) => {
+    const months = expenses.map((r) => r.month).sort();
+    if (!months.length) return [];
+    const first = months[0], last = months[months.length - 1];
+    const add = (m, k) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + k, 1)); return d.toISOString().slice(0, 7); };
+    const out = [{ period: 'all', label: 'All time', from: first, to: last },
+      { period: '12m', label: 'Last 12 months', from: add(last, -12), to: add(last, -1) }];
+    const years = [...new Set(months.map((m) => m.slice(0, 4)))].sort().reverse();
+    years.forEach((y) => out.push({ period: y, label: y, from: (y + '-01' < first ? first : y + '-01'), to: (y + '-12' > last ? last : y + '-12') }));
+    return out;
+  },
+});
+
+dash.calc('scoped', {
+  title: 'Expenses in view',
+  description: 'The expenses in the chosen period and category, each with the amount shown: the full cost, or the chosen person’s share of it.',
+  inputs: ['expenses', 'periods'],
+  fn: (expenses, periods) => {
+    const p = dash.params();
+    const per = periods.find((x) => x.period === (p.period || 'all')) || periods[0];
+    if (!per) return [];
+    const who = p.who || '';
+    return expenses.filter((r) => r.month >= per.from && r.month <= per.to && (!p.grp || r.group === p.grp))
+      .map((r) => ({ ...r, amount: who ? Number(r['share ' + who] || 0) : r.cost }))
+      .filter((r) => r.amount > 0.004);
+  },
+});
+
+dash.calc('headline', {
+  title: 'Headline figures',
+  description: 'Total, monthly average and per-person monthly cost of the expenses in view, with the biggest category.',
+  inputs: ['scoped', 'periods'],
+  fn: (rows, periods) => {
+    const p = dash.params();
+    const per = periods.find((x) => x.period === (p.period || 'all')) || periods[0] || {};
+    const span = (a, b) => (a && b ? (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)) + 1 : 0);
+    const months = span(per.from, per.to);
+    const total = rows.reduce((s, r) => s + r.amount, 0);
+    // person-months: in each month, the people with a share in an expense split three or more ways
+    const byMonth = new Map();
+    for (const r of rows) {
+      if (r.people < 3) continue;
+      const set = byMonth.get(r.month) || new Set();
+      Object.keys(r).forEach((k) => { if (k.startsWith('share ') && r[k] > 0.004) set.add(k); });
+      byMonth.set(r.month, set);
+    }
+    const personMonths = [...byMonth.values()].reduce((s, x) => s + x.size, 0);
+    const g = new Map();
+    rows.forEach((r) => g.set(r.group, (g.get(r.group) || 0) + r.amount));
+    const top = [...g.entries()].sort((a, b) => b[1] - a[1])[0] || ['', 0];
+    const dates = rows.map((r) => r.date).sort();
+    return [{
+      total: Math.round(total), expenses: rows.length, months,
+      per_month: months ? Math.round(total / months) : 0,
+      per_head_month: p.who ? (months ? Math.round(total / months) : 0) : (personMonths ? Math.round(total / personMonths) : 0),
+      top_group: top[0], top_share_pct: total ? Math.round(top[1] / total * 100) : 0,
+      period_label: per.label || '', from: per.from || '', to: per.to || '',
+      first_date: dates[0] || '', last_date: dates[dates.length - 1] || '',
+    }];
+  },
+});
+
+dash.calc('trend', {
+  title: 'Last 12 months against the 12 before',
+  description: 'Spending in the 12 full months before the last entry’s month, against the 12 months before those, for the chosen person and category.',
+  inputs: ['expenses'],
+  fn: (expenses) => {
+    const p = dash.params();
+    const who = p.who || '';
+    const rows = expenses.filter((r) => !p.grp || r.group === p.grp);
+    const last = expenses.map((r) => r.month).sort().pop();
+    if (!last) return [];
+    const add = (m, k) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + k, 1)).toISOString().slice(0, 7);
+    const a0 = add(last, -12), a1 = add(last, -1), b0 = add(last, -24), b1 = add(last, -13);
+    const amt = (r) => (who ? Number(r['share ' + who] || 0) : r.cost);
+    const sum = (f, t) => rows.filter((r) => r.month >= f && r.month <= t).reduce((s, r) => s + amt(r), 0);
+    const last12 = sum(a0, a1), prev12 = sum(b0, b1);
+    return [{ last12: Math.round(last12), prev12: Math.round(prev12), change_pct: prev12 ? Math.round((last12 - prev12) / prev12 * 1000) / 10 : null, from: a0, to: a1, prev_from: b0, prev_to: b1 }];
+  },
+});
+
+dash.calc('monthly', {
+  title: 'Spending by month and category',
+  description: 'The amount in view for each month and category; every month in the period is listed, even one with nothing spent.',
+  inputs: ['scoped', 'headline'],
+  fn: (rows, head) => {
+    const h = head[0];
+    if (!h || !h.from) return [];
+    const m = new Map();
+    rows.forEach((r) => { const k = r.month + '|' + r.group; m.set(k, (m.get(k) || 0) + r.amount); });
+    const groups = [...new Set(rows.map((r) => r.group))];
+    const out = [];
+    for (let d = new Date(h.from + '-01T00:00:00Z'); d.toISOString().slice(0, 7) <= h.to; d.setUTCMonth(d.getUTCMonth() + 1)) {
+      const mo = d.toISOString().slice(0, 7);
+      groups.forEach((g) => out.push({ month: mo, group: g, amount: Math.round(m.get(mo + '|' + g) || 0) }));
+      if (!groups.length) out.push({ month: mo, group: '', amount: 0 });
+    }
+    return out;
+  },
+});
+
+dash.calc('groups', {
+  title: 'Spending by category',
+  description: 'The amount in view for each category, with its share of the total and its monthly average over the period. Ignores the category filter so every category can be picked.',
+  inputs: ['expenses', 'periods'],
+  fn: (expenses, periods) => {
+    const p = dash.params();
+    const per = periods.find((x) => x.period === (p.period || 'all')) || periods[0];
+    if (!per) return [];
+    const who = p.who || '';
+    const months = (+per.to.slice(0, 4) - +per.from.slice(0, 4)) * 12 + (+per.to.slice(5, 7) - +per.from.slice(5, 7)) + 1;
+    const m = new Map();
+    let total = 0;
+    for (const r of expenses) {
+      if (r.month < per.from || r.month > per.to) continue;
+      const a = who ? Number(r['share ' + who] || 0) : r.cost;
+      if (a <= 0.004) continue;
+      const g = m.get(r.group) || { group: r.group, expenses: 0, amount: 0 };
+      g.expenses += 1; g.amount += a; total += a; m.set(r.group, g);
+    }
+    return [...m.values()].map((g) => ({ group: g.group, expenses: g.expenses, amount: Math.round(g.amount), share_pct: total ? Math.round(g.amount / total * 1000) / 10 : 0, per_month: Math.round(g.amount / months) }))
+      .sort((a, b) => b.amount - a.amount);
+  },
+});
+
+dash.calc('subs', {
+  title: 'Inside the chosen category',
+  description: 'The amount in view for each sub-category of the chosen category, or of every category when none is chosen.',
+  inputs: ['scoped', 'headline'],
+  fn: (rows, head) => {
+    const months = (head[0] && head[0].months) || 1;
+    const p = dash.params();
+    const m = new Map();
+    for (const r of rows) {
+      const k = p.grp ? r.sub : r.group + ' · ' + r.sub;
+      const g = m.get(k) || { sub: k, expenses: 0, amount: 0 };
+      g.expenses += 1; g.amount += r.amount; m.set(k, g);
+    }
+    return [...m.values()].map((g) => ({ ...g, amount: Math.round(g.amount), per_month: Math.round(g.amount / months) })).sort((a, b) => b.amount - a.amount).slice(0, 15);
+  },
+});
+
+dash.calc('group_years', {
+  title: 'Monthly average by category and year',
+  description: 'For each category and calendar year, the amount divided by the months of that year the export covers. Follows the person filter, not the period or category.',
+  inputs: ['expenses'],
+  fn: (expenses) => {
+    const who = dash.params().who || '';
+    const months = expenses.map((r) => r.month).sort();
+    if (!months.length) return [];
+    const first = months[0], last = months[months.length - 1];
+    const years = [...new Set(months.map((m) => m.slice(0, 4)))].sort();
+    const span = (y) => { const f = y + '-01' < first ? first : y + '-01', t = y + '-12' > last ? last : y + '-12'; return (+t.slice(5, 7)) - (+f.slice(5, 7)) + 1; };
+    const m = new Map();
+    for (const r of expenses) {
+      const a = who ? Number(r['share ' + who] || 0) : r.cost;
+      if (a <= 0.004) continue;
+      const g = m.get(r.group) || { group: r.group, total: 0 };
+      const y = r.month.slice(0, 4);
+      g[y] = (g[y] || 0) + a; g.total += a; m.set(r.group, g);
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total).map((g) => {
+      const row = { group: g.group };
+      years.forEach((y) => { row[y] = Math.round((g[y] || 0) / span(y)); });
+      return row;
+    });
+  },
+});
+
+dash.calc('per_head', {
+  title: 'Cost per person each month',
+  description: 'Each month’s spending in view divided by the people who had a share in an expense split three or more ways that month, with a 3-month average.',
+  inputs: ['scoped', 'headline'],
+  fn: (rows, head) => {
+    const h = head[0];
+    if (!h || !h.from) return [];
+    const who = dash.params().who || '';
+    const tot = new Map(), ppl = new Map();
+    for (const r of rows) {
+      tot.set(r.month, (tot.get(r.month) || 0) + r.amount);
+      if (r.people >= 3) {
+        const s = ppl.get(r.month) || new Set();
+        Object.keys(r).forEach((k) => { if (k.startsWith('share ') && r[k] > 0.004) s.add(k); });
+        ppl.set(r.month, s);
+      }
+    }
+    const out = [];
+    for (let d = new Date(h.from + '-01T00:00:00Z'); d.toISOString().slice(0, 7) <= h.to; d.setUTCMonth(d.getUTCMonth() + 1)) {
+      const mo = d.toISOString().slice(0, 7);
+      const people = who ? 1 : (ppl.get(mo) ? ppl.get(mo).size : 0);
+      out.push({ month: mo, cost: Math.round(tot.get(mo) || 0), people, per_head: people ? Math.round((tot.get(mo) || 0) / people) : null });
+    }
+    out.forEach((r, i) => {
+      const win = out.slice(Math.max(0, i - 2), i + 1).filter((x) => x.per_head !== null);
+      r.avg3 = win.length ? Math.round(win.reduce((s, x) => s + x.per_head, 0) / win.length) : null;
+    });
+    return out;
+  },
+});
+
+dash.calc('electricity', {
+  title: 'Electricity by calendar month',
+  description: 'For each calendar month, the average electricity spending across the years in the export, for the chosen person.',
+  inputs: ['expenses'],
+  fn: (expenses) => {
+    const who = dash.params().who || '';
+    const sums = Array.from({ length: 12 }, () => new Map());
+    for (const r of expenses) {
+      if (r.sub !== 'Electricity') continue;
+      const a = who ? Number(r['share ' + who] || 0) : r.cost;
+      const mi = +r.month.slice(5, 7) - 1, y = r.month.slice(0, 4);
+      sums[mi].set(y, (sums[mi].get(y) || 0) + a);
+    }
+    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return sums.map((m, i) => ({ month: names[i], years: m.size, average: m.size ? Math.round([...m.values()].reduce((s, v) => s + v, 0) / m.size) : 0 }));
+  },
+});
+
+dash.calc('people', {
+  title: 'Paid upfront and share, per person',
+  description: 'For each member in the period and category: what they paid when expenses were added, their share, their share per month present, and the difference.',
+  inputs: ['scoped', 'members'],
+  fn: (rows, members) => {
+    return members.map((m) => {
+      let paid = 0, share = 0; const months = new Set(); let first = '', last = '';
+      for (const r of rows) {
+        const s = Number(r['share ' + m.member] || 0), pd = Number(r['paid ' + m.member] || 0);
+        if (s <= 0.004 && pd <= 0.004) continue;
+        paid += pd; share += s;
+        if (s > 0.004) months.add(r.month);
+        if (!first || r.date < first) first = r.date;
+        if (!last || r.date > last) last = r.date;
+      }
+      return { member: m.member, status: m.current ? 'Living here' : 'Moved out', first, last, paid: Math.round(paid), share: Math.round(share),
+        share_month: months.size ? Math.round(share / months.size) : 0, difference: Math.round(paid - share) };
+    }).filter((r) => r.paid || r.share).sort((a, b) => b.share - a.share);
+  },
+});
+
+dash.calc('top_items', {
+  title: 'Most spent on',
+  description: 'Expenses in view grouped by description, after lower-casing and dropping month names, numbers and punctuation; the 15 with the most spent.',
+  inputs: ['scoped'],
+  fn: (rows) => {
+    const norm = (d) => d.toLowerCase()
+      .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/g, ' ')
+      .replace(/[0-9]+(st|nd|rd|th)?/g, ' ').replace(/[^\p{L}\p{Emoji_Presentation}]+/gu, ' ').replace(/\s+/g, ' ').trim() || d.toLowerCase();
+    const m = new Map();
+    for (const r of rows) {
+      const k = norm(r.description);
+      const g = m.get(k) || { item: k, group: r.group, count: 0, amount: 0 };
+      g.count += 1; g.amount += r.amount; m.set(k, g);
+    }
+    return [...m.values()].map((g) => ({ ...g, amount: Math.round(g.amount) })).sort((a, b) => b.amount - a.amount).slice(0, 15);
+  },
+});
+
+dash.calc('biggest', {
+  title: 'Biggest single expenses',
+  description: 'The 15 largest expenses in view.',
+  inputs: ['scoped'],
+  fn: (rows) => rows.slice().sort((a, b) => b.amount - a.amount).slice(0, 15)
+    .map((r) => ({ id: r.id, date: r.date, description: r.description, group: r.group, amount: Math.round(r.amount) })),
+});
+</script>
+
+<script>
+// ---------- helpers ----------
+window.sa = window.sa || {};
+sa.inr = (v) => '₹' + new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(v);
+sa.trim = (x) => String(+x);
+sa.short = (v) => (v >= 1e7 ? '₹' + sa.trim((v / 1e7).toFixed(2)) + 'Cr' : v >= 1e5 ? '₹' + sa.trim((v / 1e5).toFixed(v >= 1e6 ? 1 : 2)) + 'L' : v >= 1e3 ? '₹' + Math.round(v / 1e3) + 'k' : '₹' + Math.round(v));
+sa.int = (v) => new Intl.NumberFormat('en-IN').format(v);
+sa.day = (s) => (s ? d3.utcFormat('%-d %b %Y')(d3.utcParse('%Y-%m-%d')(s)) : '—');
+sa.mon = (s) => (s ? d3.utcFormat('%b %Y')(d3.utcParse('%Y-%m')(s)) : '—');
+sa.TOP = 6;
+
+sa.num = (name, src, field, fmt) => dash.draw(name, (el) => {
+  const d = dash.data(src);
+  el.classList.toggle('dash-skeleton', d.status === 'loading');
+  const v = d.status === 'ok' && d.data && d.data[0] ? d.data[0][field] : null;
+  el.textContent = v === null || v === undefined || v === '' ? '—' : fmt(v);
+});
+sa.failed = (el, d, cols, what) => {
+  const msg = d.status === 'error' ? `Couldn’t load ${what}.` : d.status === 'loading' ? 'Loading…' : 'Nothing to show for these filters.';
+  if (cols) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = cols; td.className = 'sa-muted'; td.textContent = msg; tr.appendChild(td); el.replaceChildren(tr); }
+  else { const p = document.createElement('p'); p.className = 'sa-muted sa-small'; p.textContent = msg; el.replaceChildren(p); }
+};
+sa.cell = (tr, text, cls) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td); return td; };
+sa.tip = (el) => {
+  let tip = el.querySelector(':scope > .sa-tip');
+  if (!tip) { tip = document.createElement('div'); tip.className = 'sa-tip'; tip.hidden = true; el.appendChild(tip); }
+  return {
+    show(ev, lines) {
+      tip.replaceChildren(...lines.map((l, i) => { const x = document.createElement(i ? 'span' : 'b'); x.textContent = l; return x; }));
+      tip.hidden = false;
+      const box = el.getBoundingClientRect();
+      const x = Math.min(Math.max(0, ev.clientX - box.left + 12), Math.max(0, box.width - tip.offsetWidth));
+      const y = ev.clientY - box.top + 14;
+      tip.style.left = x + 'px'; tip.style.top = Math.min(y, Math.max(0, box.height - tip.offsetHeight + 40)) + 'px';
+    },
+    hide() { tip.hidden = true; },
+  };
+};
+// the top categories get their own colour, in the order of the category chart; the rest share a muted one
+sa.palette = () => {
+  const g = dash.data('groups');
+  const names = g.status === 'ok' ? g.data.map((r) => r.group) : [];
+  const map = new Map(names.slice(0, sa.TOP).map((n, i) => [n, dash.colors[i % dash.colors.length]]));
+  return { color: (n) => map.get(n) || 'var(--cds-chart-muted)', top: names.slice(0, sa.TOP), hasRest: names.length > sa.TOP };
+};
+
+// ---------- header and tiles ----------
+sa.num('h_total', 'headline', 'total', sa.inr);
+sa.num('h_month', 'headline', 'per_month', sa.inr);
+sa.num('h_head', 'headline', 'per_head_month', sa.inr);
+dash.draw('h_period', (el) => {
+  const d = dash.data('headline'); const h = d.status === 'ok' && d.data[0];
+  const p = dash.params();
+  if (!h) { el.textContent = '—'; return; }
+  const span = h.from === h.to ? sa.mon(h.from) : `from ${sa.mon(h.from)} to ${sa.mon(h.to)}`;
+  el.textContent = (p.grp ? `on ${p.grp.toLowerCase()} ` : '') + span + (p.who ? ` (${p.who}’s share)` : '');
+});
+dash.draw('h_top', (el) => {
+  const d = dash.data('headline'); const h = d.status === 'ok' && d.data[0];
+  if (!h || !h.top_group || dash.params().grp) { el.textContent = ''; return; }
+  el.textContent = `${h.top_group} is the biggest category, at ${h.top_share_pct}% of it.`;
+});
+sa.num('t_total', 'headline', 'total', sa.inr);
+sa.num('t_count', 'headline', 'expenses', sa.int);
+sa.num('t_month', 'headline', 'per_month', sa.inr);
+sa.num('t_months', 'headline', 'months', sa.int);
+sa.num('t_head', 'headline', 'per_head_month', sa.inr);
+sa.num('t_last12', 'trend', 'last12', sa.inr);
+sa.num('t_prev12', 'trend', 'prev12', sa.inr);
+sa.num('last_entry', 'headline', 'last_date', sa.day);
+dash.draw('t_change', (el) => {
+  const d = dash.data('trend'); const t = d.status === 'ok' && d.data[0];
+  el.classList.toggle('dash-skeleton', d.status === 'loading');
+  el.classList.remove('sa-pos', 'sa-neg');
+  if (!t || t.change_pct === null) { el.textContent = '—'; return; }
+  el.textContent = (t.change_pct > 0 ? '+' : t.change_pct < 0 ? '−' : '') + Math.abs(t.change_pct) + '%';
+  // spending less is good
+  if (t.change_pct < 0) el.classList.add('sa-pos'); else if (t.change_pct > 0) el.classList.add('sa-neg');
+});
+dash.draw('t_window', (el) => {
+  const d = dash.data('trend'); const t = d.status === 'ok' && d.data[0];
+  el.textContent = t ? `${sa.mon(t.from)} – ${sa.mon(t.to)}` : '—';
+});
+
+// ---------- filters ----------
+dash.draw('period_opts', (sel) => {
+  const d = dash.data('periods');
+  sel.replaceChildren(...(d.status === 'ok' ? d.data : []).map((r) => new Option(r.label, r.period)));
+  sel.value = dash.params().period || 'all';
+  sel.onchange = () => dash.setParams({ period: sel.value === 'all' ? null : sel.value });
+});
+dash.draw('who_opts', (sel) => {
+  const d = dash.data('members');
+  const list = d.status === 'ok' ? d.data : [];
+  const live = document.createElement('optgroup'); live.label = 'Living here';
+  live.append(...list.filter((m) => m.current).map((m) => new Option(m.member + '’s share', m.member)));
+  const gone = document.createElement('optgroup'); gone.label = 'Moved out';
+  gone.append(...list.filter((m) => !m.current).map((m) => new Option(m.member + '’s share', m.member)));
+  sel.replaceChildren(new Option('The whole flat', ''), live, gone);
+  sel.value = dash.params().who || '';
+  sel.onchange = () => dash.setParams({ who: sel.value || null });
+});
+dash.draw('grp_opts', (sel) => {
+  const d = dash.data('groups');
+  sel.replaceChildren(new Option('All categories', ''), ...(d.status === 'ok' ? d.data : []).map((r) => new Option(r.group)));
+  sel.value = dash.params().grp || '';
+  sel.onchange = () => dash.setParams({ grp: sel.value || null });
+});
+document.querySelectorAll('#sa-reset').forEach((b) => b.addEventListener('click', () => dash.setParams({ period: null, who: null, grp: null })));
+
+// ---------- monthly stacked bars ----------
+dash.draw('month_legend', (el) => {
+  const d = dash.data('monthly');
+  if (d.status !== 'ok') { el.replaceChildren(); return; }
+  const pal = sa.palette();
+  const present = new Set(d.data.filter((r) => r.amount > 0).map((r) => r.group));
+  const names = pal.top.filter((n) => present.has(n));
+  const items = names.map((n) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = pal.color(n); s.append(i, n); return s; });
+  if ([...present].some((n) => !pal.top.includes(n))) { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = pal.color(''); s.append(i, 'Everything else'); items.push(s); }
+  el.replaceChildren(...items);
+});
+dash.draw('month_chart', (el) => {
+  const d = dash.data('monthly');
+  if (d.status !== 'ok') return sa.failed(el, d, 0, 'the monthly spending');
+  if (!d.data.some((r) => r.amount > 0)) return sa.failed(el, { status: 'empty' }, 0, '');
+  const pal = sa.palette();
+  const months = [...new Set(d.data.map((r) => r.month))];
+  const keyOf = (g) => (pal.top.includes(g) ? g : 'Everything else');
+  const keys = [...pal.top, 'Everything else'];
+  const table = months.map((m) => { const o = { month: m }; keys.forEach((k) => { o[k] = 0; }); return o; });
+  const idx = new Map(months.map((m, i) => [m, i]));
+  d.data.forEach((r) => { table[idx.get(r.month)][keyOf(r.group)] += r.amount; });
+  const series = d3.stack().keys(keys)(table);
+  const W = Math.max(280, el.clientWidth), H = 260, m = { t: 8, r: 8, b: 26, l: 52 };
+  const x = d3.scaleBand().domain(months).range([m.l, W - m.r]).paddingInner(months.length > 30 ? 0.15 : 0.3);
+  const ymax = d3.max(table, (r) => keys.reduce((s, k) => s + r[k], 0)) || 1;
+  const y = d3.scaleLinear().domain([0, ymax]).nice().range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img')
+    .attr('aria-label', `Spending each month from ${sa.mon(months[0])} to ${sa.mon(months[months.length - 1])}, stacked by category`);
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat(sa.short))
+    .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('.tick line').attr('stroke-opacity', 0.6));
+  const years = months.filter((mo, i) => mo.endsWith('-01') || (i === 0 && +mo.slice(5, 7) <= 9));
+  const step = months.length > 15 ? Math.ceil(years.length / Math.max(1, Math.floor((W - m.l) / 60))) : 1;
+  const tickVals = months.length > 15 ? years.filter((_, i) => i % step === 0) : months;
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(tickVals).tickSize(0).tickPadding(8)
+    .tickFormat((mo) => (months.length > 15 ? mo.slice(0, 4) : d3.utcFormat('%b')(d3.utcParse('%Y-%m')(mo)))))
+    .call((g) => g.select('.domain').remove());
+  svg.append('g').selectAll('g').data(series).join('g').style('fill', (s) => pal.color(s.key === 'Everything else' ? '' : s.key))
+    .selectAll('rect').data((s) => s).join('rect')
+    .attr('x', (p) => x(p.data.month)).attr('width', x.bandwidth())
+    .attr('y', (p) => y(p[1])).attr('height', (p) => Math.max(0, y(p[0]) - y(p[1])));
+  const tip = sa.tip(el);
+  svg.append('g').selectAll('rect').data(table).join('rect')
+    .attr('x', (r) => x(r.month) - x.step() * x.paddingInner() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.b - m.t)
+    .style('fill', 'transparent').style('cursor', 'pointer')
+    .on('mousemove', (ev, r) => {
+      const tot = keys.reduce((s, k) => s + r[k], 0);
+      tip.show(ev, [`${sa.mon(r.month)}: ${sa.inr(tot)}`, ...keys.filter((k) => r[k] > 0).sort((a, b) => r[b] - r[a]).map((k) => `${k} ${sa.inr(r[k])}`)]);
+    })
+    .on('mouseleave', () => tip.hide())
+    .on('click', (ev, r) => dash.setParams({ period: r.month.slice(0, 4) }));
+  el.replaceChildren(svg.node(), el.querySelector(':scope > .sa-tip') || document.createElement('span'));
+});
+
+// ---------- categories ----------
+dash.draw('group_chart', (el) => {
+  const d = dash.data('groups');
+  if (d.status !== 'ok') return sa.failed(el, d, 0, 'the categories');
+  if (!d.data.length) return sa.failed(el, { status: 'empty' }, 0, '');
+  const pal = sa.palette();
+  const cur = dash.params().grp || '';
+  const tip = sa.tip(el);
+  const max = d3.max(d.data, (r) => r.amount) || 1;
+  const wrap = document.createElement('div'); wrap.className = 'sa-bars';
+  for (const r of d.data) {
+    const row = document.createElement('div'); row.className = 'sa-bar' + (r.group === cur ? ' on' : ''); row.tabIndex = 0;
+    row.setAttribute('role', 'button'); row.setAttribute('aria-pressed', String(r.group === cur));
+    const lab = document.createElement('span'); lab.className = 'sa-bl'; lab.textContent = r.group;
+    const track = document.createElement('div'); track.className = 'sa-track';
+    const fill = document.createElement('div'); fill.className = 'sa-fill'; fill.style.width = (r.amount / max * 100) + '%'; fill.style.background = pal.color(r.group);
+    if (cur && r.group !== cur) fill.style.opacity = '0.35';
+    const val = document.createElement('span'); val.className = 'sa-val'; val.textContent = `${sa.short(r.amount)} · ${r.share_pct}%`;
+    track.append(fill, val); row.append(lab, track);
+    const lines = [r.group, `${sa.inr(r.amount)}, ${r.share_pct}% of spending`, `${sa.int(r.expenses)} expenses`, `${sa.inr(r.per_month)} a month`];
+    row.addEventListener('mousemove', (ev) => tip.show(ev, lines));
+    row.addEventListener('mouseleave', () => tip.hide());
+    const go = () => dash.setParams({ grp: r.group === cur ? null : r.group });
+    row.addEventListener('click', go);
+    row.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } });
+    wrap.appendChild(row);
+  }
+  el.replaceChildren(wrap, el.querySelector(':scope > .sa-tip') || document.createElement('span'));
+});
+dash.draw('sub_title', (el) => {
+  const g = dash.params().grp;
+  el.textContent = g ? `Inside ${g}` : 'Biggest kinds of spending';
+});
+dash.draw('sub_rows', (el) => {
+  const d = dash.data('subs');
+  if (d.status !== 'ok') return sa.failed(el, d, 4, 'the breakdown');
+  if (!d.data.length) return sa.failed(el, { status: 'empty' }, 4, '');
+  el.replaceChildren(...d.data.map((r) => {
+    const tr = document.createElement('tr');
+    sa.cell(tr, r.sub); sa.cell(tr, sa.int(r.expenses), 'n'); sa.cell(tr, sa.inr(r.amount), 'n'); sa.cell(tr, sa.inr(r.per_month), 'n');
+    return tr;
+  }));
+});
+dash.draw('gy_head', (el) => {
+  const d = dash.data('group_years');
+  const years = d.status === 'ok' && d.data[0] ? Object.keys(d.data[0]).filter((k) => /^\d{4}$/.test(k)).sort() : [];
+  const tr = document.createElement('tr');
+  const th = document.createElement('th'); th.textContent = 'Category'; th.dataset.field = 'group'; tr.appendChild(th);
+  years.forEach((y) => { const h = document.createElement('th'); h.className = 'n'; h.textContent = y; h.dataset.field = y; tr.appendChild(h); });
+  el.replaceChildren(tr);
+});
+dash.draw('gy_rows', (el) => {
+  const d = dash.data('group_years');
+  if (d.status !== 'ok') return sa.failed(el, d, 7, 'the yearly averages');
+  if (!d.data.length) return sa.failed(el, { status: 'empty' }, 7, '');
+  const years = Object.keys(d.data[0]).filter((k) => /^\d{4}$/.test(k)).sort();
+  const max = d3.max(d.data, (r) => d3.max(years, (y) => r[y])) || 1;
+  const cur = dash.params().grp || '';
+  el.replaceChildren(...d.data.map((r) => {
+    const tr = document.createElement('tr');
+    const name = sa.cell(tr, r.group);
+    if (r.group === cur) name.style.fontWeight = 'var(--cds-font-weight-medium)';
+    years.forEach((y) => {
+      const td = sa.cell(tr, r[y] ? sa.inr(r[y]) : '—', 'n');
+      if (r[y]) td.style.background = `color-mix(in srgb, ${dash.colors[0]} ${Math.round(6 + 44 * Math.sqrt(r[y] / max))}%, transparent)`;
+    });
+    return tr;
+  }));
+});
+
+// ---------- per head line ----------
+dash.draw('head_chart', (el) => {
+  const d = dash.data('per_head');
+  if (d.status !== 'ok') return sa.failed(el, d, 0, 'the cost per person');
+  const rows = d.data.filter((r) => r.per_head !== null);
+  if (!rows.length) return sa.failed(el, { status: 'empty' }, 0, '');
+  const W = Math.max(260, el.clientWidth), H = 230, m = { t: 10, r: 10, b: 26, l: 48 };
+  const x = d3.scalePoint().domain(d.data.map((r) => r.month)).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.per_head) || 1]).nice().range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Monthly cost per person, with a 3-month average line');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat(sa.short))
+    .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('.tick line').attr('stroke-opacity', 0.6));
+  const months = d.data.map((r) => r.month);
+  const jan = months.filter((mo, i) => mo.endsWith('-01') || (i === 0 && +mo.slice(5, 7) <= 9));
+  const step = Math.ceil(jan.length / Math.max(1, Math.floor((W - m.l) / 56)));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`)
+    .call(d3.axisBottom(x).tickValues(months.length > 15 ? jan.filter((_, i) => i % step === 0) : months.filter((_, i) => i % Math.ceil(months.length / 6) === 0)).tickSize(0).tickPadding(8)
+      .tickFormat((mo) => (months.length > 15 ? mo.slice(0, 4) : d3.utcFormat('%b')(d3.utcParse('%Y-%m')(mo)))))
+    .call((g) => g.select('.domain').remove());
+  svg.append('g').selectAll('circle').data(rows).join('circle').attr('cx', (r) => x(r.month)).attr('cy', (r) => y(r.per_head)).attr('r', 2.5)
+    .style('fill', 'var(--cds-chart-muted)');
+  const line = d3.line().defined((r) => r.avg3 !== null).x((r) => x(r.month)).y((r) => y(r.avg3));
+  svg.append('path').datum(d.data).attr('d', line).style('fill', 'none').style('stroke', dash.colors[0]).style('stroke-width', 2);
+  const lastR = [...d.data].reverse().find((r) => r.avg3 !== null);
+  if (lastR) svg.append('circle').attr('cx', x(lastR.month)).attr('cy', y(lastR.avg3)).attr('r', 4).style('fill', dash.colors[0]);
+  const tip = sa.tip(el);
+  const bw = (W - m.l - m.r) / Math.max(1, months.length);
+  svg.append('g').selectAll('rect').data(d.data).join('rect').attr('x', (r) => x(r.month) - bw / 2).attr('width', bw).attr('y', m.t).attr('height', H - m.b - m.t)
+    .style('fill', 'transparent')
+    .on('mousemove', (ev, r) => tip.show(ev, [sa.mon(r.month), r.per_head === null ? 'No shared expenses' : `${sa.inr(r.per_head)} per person`, `3-month average ${r.avg3 === null ? '—' : sa.inr(r.avg3)}`, `${sa.inr(r.cost)} between ${r.people} ${r.people === 1 ? 'person' : 'people'}`]))
+    .on('mouseleave', () => tip.hide());
+  el.replaceChildren(svg.node(), el.querySelector(':scope > .sa-tip') || document.createElement('span'));
+});
+
+// ---------- electricity season ----------
+dash.draw('elec_chart', (el) => {
+  const d = dash.data('electricity');
+  if (d.status !== 'ok') return sa.failed(el, d, 0, 'electricity');
+  if (!d.data.some((r) => r.average > 0)) return sa.failed(el, { status: 'empty' }, 0, '');
+  const W = Math.max(260, el.clientWidth), H = 230, m = { t: 20, r: 6, b: 26, l: 6 };
+  const x = d3.scaleBand().domain(d.data.map((r) => r.month)).range([m.l, W - m.r]).padding(0.2);
+  const y = d3.scaleLinear().domain([0, d3.max(d.data, (r) => r.average) || 1]).range([H - m.b, m.t]);
+  const peak = d3.max(d.data, (r) => r.average);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Average electricity spending for each calendar month');
+  svg.append('g').selectAll('rect').data(d.data).join('rect').attr('x', (r) => x(r.month)).attr('width', x.bandwidth())
+    .attr('y', (r) => y(r.average)).attr('height', (r) => Math.max(0, y(0) - y(r.average))).attr('rx', 2)
+    .style('fill', (r) => (r.average === peak ? dash.colors[1 % dash.colors.length] : dash.colors[0]));
+  if (x.bandwidth() > 26) svg.append('g').selectAll('text').data(d.data.filter((r) => r.average > 0)).join('text').attr('class', 'sa-axis-label')
+    .attr('x', (r) => x(r.month) + x.bandwidth() / 2).attr('y', (r) => y(r.average) - 5).attr('text-anchor', 'middle').text((r) => sa.short(r.average));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickSize(0).tickPadding(8).tickFormat((t) => (x.bandwidth() > 22 ? t : t[0])))
+    .call((g) => g.select('.domain').remove());
+  const tip = sa.tip(el);
+  svg.append('g').selectAll('rect').data(d.data).join('rect').attr('x', (r) => x(r.month)).attr('width', x.bandwidth()).attr('y', m.t).attr('height', H - m.b - m.t)
+    .style('fill', 'transparent')
+    .on('mousemove', (ev, r) => tip.show(ev, [r.month, `${sa.inr(r.average)} on average`, `over ${r.years} year${r.years === 1 ? '' : 's'}`]))
+    .on('mouseleave', () => tip.hide());
+  el.replaceChildren(svg.node(), el.querySelector(':scope > .sa-tip') || document.createElement('span'));
+});
+
+// ---------- tables ----------
+dash.draw('people_rows', (el) => {
+  const d = dash.data('people');
+  if (d.status !== 'ok') return sa.failed(el, d, 8, 'the members');
+  if (!d.data.length) return sa.failed(el, { status: 'empty' }, 8, '');
+  el.replaceChildren(...d.data.map((r) => {
+    const tr = document.createElement('tr');
+    sa.cell(tr, r.member); sa.cell(tr, r.status, r.status === 'Moved out' ? 'sa-muted' : '');
+    sa.cell(tr, sa.day(r.first)); sa.cell(tr, sa.day(r.last));
+    sa.cell(tr, sa.inr(r.paid), 'n'); sa.cell(tr, sa.inr(r.share), 'n'); sa.cell(tr, sa.inr(r.share_month), 'n');
+    sa.cell(tr, (r.difference > 0 ? '+' : r.difference < 0 ? '−' : '') + sa.inr(Math.abs(r.difference)), 'n');
+    return tr;
+  }));
+});
+dash.draw('item_rows', (el) => {
+  const d = dash.data('top_items');
+  if (d.status !== 'ok') return sa.failed(el, d, 4, 'the items');
+  if (!d.data.length) return sa.failed(el, { status: 'empty' }, 4, '');
+  el.replaceChildren(...d.data.map((r) => {
+    const tr = document.createElement('tr');
+    sa.cell(tr, r.item); sa.cell(tr, r.group, 'sa-muted'); sa.cell(tr, sa.int(r.count), 'n'); sa.cell(tr, sa.inr(r.amount), 'n');
+    return tr;
+  }));
+});
+dash.draw('big_rows', (el) => {
+  const d = dash.data('biggest');
+  if (d.status !== 'ok') return sa.failed(el, d, 4, 'the expenses');
+  if (!d.data.length) return sa.failed(el, { status: 'empty' }, 4, '');
+  el.replaceChildren(...d.data.map((r) => {
+    const tr = document.createElement('tr'); tr.dataset.key = r.id;
+    sa.cell(tr, sa.day(r.date)); sa.cell(tr, r.description); sa.cell(tr, r.group, 'sa-muted'); sa.cell(tr, sa.inr(r.amount), 'n');
+    return tr;
+  }));
+});
+</script>
+
+<script>
+sa.show = (id, on) => document.querySelectorAll('#' + id).forEach((el) => { el.hidden = !on; });
+sa.useFile = (text, name) => {
+  dash.load('ledger', text);
+  sa.show('sa-has-data', true); sa.show('sa-no-data', false); sa.show('sa-forget', true);
+  const n = document.getElementById('sa-file-name'); if (n) n.textContent = name || 'the Splitwise export';
+  document.querySelectorAll('[data-needs-data]').forEach((el) => { el.hidden = false; });
+};
+document.querySelectorAll('#sa-file').forEach((inp) => inp.addEventListener('change', async () => {
+  const file = inp.files && inp.files[0];
+  if (!file) return;
+  ['sa-up-bad', 'sa-up-fail'].forEach((id) => sa.show(id, false));
+  const text = await file.text();
+  if (!/^\uFEFF?Date,Description,Category,Cost,Currency,/.test(text)) { sa.show('sa-up-bad', true); inp.value = ''; return; }
+  try { sa.useFile(text, file.name); } catch (e) { sa.show('sa-up-bad', true); inp.value = ''; return; }
+  if (!b71.store.setFile(text, file.name)) sa.show('sa-up-fail', true);
+  inp.value = '';
+}));
+document.querySelectorAll('#sa-forget').forEach((btn) => btn.addEventListener('click', () => { b71.store.clearFile(); location.reload(); }));
+{
+  const f = b71.store.file();
+  if (f) { try { sa.useFile(f.text, f.name); } catch (e) { b71.store.clearFile(); } }
+}
+</script>
+
+<footer class="site-foot">Runs entirely in your browser: the Splitwise file stays on this device. <a href="https://github.com/pranjalg8/splitwise-dashboard">Source on GitHub</a>.</footer>
+</main>
+</body>
+</html>
