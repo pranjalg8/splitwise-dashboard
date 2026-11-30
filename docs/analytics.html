@@ -96,6 +96,9 @@ input[type="file"] { font: inherit; font-size: var(--cds-font-size-caption); col
 .sa-table td.n, .sa-table th.n { text-align: right; white-space: nowrap; }
 .sa-table tbody tr:last-child td { border-bottom: 0; }
 .sa-heat td.n { position: relative; }
+.sa-pm-wrap { max-height: 420px; overflow-y: auto; }
+.sa-pm-wrap th { position: sticky; top: 0; z-index: 1; }
+.sa-table .sa-hl { font-weight: var(--cds-font-weight-medium); box-shadow: inset 0 0 0 1px var(--color-fg-muted); }
 .sa-pos { color: var(--color-ok); }
 .sa-neg { color: var(--color-bad); }
 .sa-warn { color: var(--color-warn); }
@@ -190,6 +193,19 @@ b71.store = (() => {
     <p class="sa-small sa-muted">Stacked by category. Point at a bar for the month’s breakdown; click one to see that year. The last month is partial: the export ends <span data-draw="last_entry" data-source="headline" data-field="last_date" data-row="0">—</span>.</p>
     <div class="sa-legend" data-draw="month_legend" data-source="monthly"></div>
     <div class="sa-chart" data-draw="month_chart" data-source="monthly"></div>
+  </section>
+
+  <section class="sa-section" id="person-months">
+    <h2>Each person’s share, month by month</h2>
+    <p class="sa-small sa-muted">What Splitwise split onto each flatmate every month, for the period and category chosen above. It always shows everyone, whatever “Amounts for” is set to; the person picked there is highlighted. Point at a bar for that month’s split.</p>
+    <div class="sa-legend" data-draw="pm_legend" data-source="pm_members"></div>
+    <div class="sa-chart" data-draw="pm_chart" data-source="person_months pm_members"></div>
+    <div class="sa-tablewrap sa-pm-wrap">
+      <table class="sa-table sa-heat" data-source="person_months" data-row-key="month">
+        <thead data-draw="pm_head"></thead>
+        <tbody data-draw="pm_rows"></tbody>
+      </table>
+    </div>
   </section>
 
   <section class="sa-section" id="categories" data-needs-data hidden>
@@ -648,6 +664,50 @@ dash.calc('top_items', {
   },
 });
 
+dash.calc('pm_members', {
+  title: 'People sharing in the period',
+  description: 'Each member with a share of the expenses in the chosen period and category, current flatmates first, then by total share.',
+  inputs: ['expenses', 'periods', 'members'],
+  fn: (expenses, periods, members) => {
+    const p = dash.params();
+    const per = periods.find((x) => x.period === (p.period || 'all')) || periods[0];
+    if (!per) return [];
+    const rows = expenses.filter((r) => r.month >= per.from && r.month <= per.to && (!p.grp || r.group === p.grp));
+    return members.map((m) => ({ member: m.member, current: m.current, total: Math.round(rows.reduce((s, r) => s + Number(r['share ' + m.member] || 0), 0)) }))
+      .filter((m) => m.total > 0)
+      .sort((a, b) => Number(b.current) - Number(a.current) || b.total - a.total);
+  },
+});
+
+dash.calc('person_months', {
+  title: 'Each person’s share by month',
+  description: 'For each month in the chosen period and category, newest first: every member’s share, the month’s total and how many people had a share.',
+  inputs: ['expenses', 'periods', 'pm_members'],
+  fn: (expenses, periods, people) => {
+    const p = dash.params();
+    const per = periods.find((x) => x.period === (p.period || 'all')) || periods[0];
+    if (!per) return [];
+    const by = new Map();
+    for (const r of expenses) {
+      if (r.month < per.from || r.month > per.to || (p.grp && r.group !== p.grp)) continue;
+      const o = by.get(r.month) || {};
+      people.forEach((m) => { o[m.member] = (o[m.member] || 0) + Number(r['share ' + m.member] || 0); });
+      by.set(r.month, o);
+    }
+    const out = [];
+    for (let d = new Date(per.from + '-01T00:00:00Z'); d.toISOString().slice(0, 7) <= per.to; d.setUTCMonth(d.getUTCMonth() + 1)) {
+      const mo = d.toISOString().slice(0, 7);
+      const o = by.get(mo) || {};
+      const row = { month: mo };
+      let total = 0, n = 0;
+      people.forEach((m) => { const v = Math.round(o[m.member] || 0); row[m.member] = v; total += v; if (v > 0) n += 1; });
+      row.total = total; row.people = n;
+      out.push(row);
+    }
+    return out.reverse();
+  },
+});
+
 dash.calc('biggest', {
   title: 'Biggest single expenses',
   description: 'The 15 largest expenses in view.',
@@ -948,6 +1008,106 @@ dash.draw('elec_chart', (el) => {
     .on('mousemove', (ev, r) => tip.show(ev, [r.month, `${sa.inr(r.average)} on average`, `over ${r.years} year${r.years === 1 ? '' : 's'}`]))
     .on('mouseleave', () => tip.hide());
   el.replaceChildren(svg.node(), el.querySelector(':scope > .sa-tip') || document.createElement('span'));
+});
+
+// ---------- each person's share by month ----------
+sa.PM_TOP = 6;
+sa.pmPalette = () => {
+  const d = dash.data('pm_members');
+  const list = d.status === 'ok' ? d.data : [];
+  const top = list.slice().sort((a, b) => b.total - a.total).slice(0, sa.PM_TOP).map((m) => m.member);
+  const map = new Map(top.map((n, i) => [n, dash.colors[i % dash.colors.length]]));
+  return { list, top, color: (n) => map.get(n) || 'var(--cds-chart-muted)', rest: list.length > top.length };
+};
+dash.draw('pm_legend', (el) => {
+  const pal = sa.pmPalette();
+  if (!pal.list.length) { el.replaceChildren(); return; }
+  const items = pal.list.filter((m) => pal.top.includes(m.member)).map((m) => {
+    const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = pal.color(m.member);
+    s.append(i, m.member + (m.current ? '' : ' (moved out)')); return s;
+  });
+  if (pal.rest) { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = pal.color(''); s.append(i, 'Everyone else'); items.push(s); }
+  el.replaceChildren(...items);
+});
+dash.draw('pm_chart', (el) => {
+  const d = dash.data('person_months');
+  if (d.status !== 'ok') return sa.failed(el, d, 0, 'the monthly split');
+  const pal = sa.pmPalette();
+  if (!d.data.some((r) => r.total > 0) || !pal.list.length) return sa.failed(el, { status: 'empty' }, 0, '');
+  const rows = d.data.slice().reverse();
+  const months = rows.map((r) => r.month);
+  const keys = [...pal.list.filter((m) => pal.top.includes(m.member)).map((m) => m.member), ...(pal.rest ? ['Everyone else'] : [])];
+  const table = rows.map((r) => {
+    const o = { month: r.month, total: r.total };
+    keys.forEach((k) => { o[k] = 0; });
+    pal.list.forEach((m) => { o[pal.top.includes(m.member) ? m.member : 'Everyone else'] += r[m.member] || 0; });
+    return o;
+  });
+  const series = d3.stack().keys(keys)(table);
+  const who = dash.params().who || '';
+  const W = Math.max(280, el.clientWidth), H = 260, m = { t: 8, r: 8, b: 26, l: 52 };
+  const x = d3.scaleBand().domain(months).range([m.l, W - m.r]).paddingInner(months.length > 30 ? 0.15 : 0.3);
+  const y = d3.scaleLinear().domain([0, d3.max(table, (r) => r.total) || 1]).nice().range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img')
+    .attr('aria-label', `Each person’s share of spending each month from ${sa.mon(months[0])} to ${sa.mon(months[months.length - 1])}`);
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat(sa.short))
+    .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('.tick line').attr('stroke-opacity', 0.6));
+  const firsts = months.filter((mo, i) => mo.endsWith('-01') || (i === 0 && +mo.slice(5, 7) <= 9));
+  const step = Math.ceil(firsts.length / Math.max(1, Math.floor((W - m.l) / 60)));
+  const ticks = months.length > 15 ? firsts.filter((_, i) => i % step === 0) : months;
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(ticks).tickSize(0).tickPadding(8)
+    .tickFormat((mo) => (months.length > 15 ? mo.slice(0, 4) : d3.utcFormat('%b')(d3.utcParse('%Y-%m')(mo)))))
+    .call((g) => g.select('.domain').remove());
+  svg.append('g').selectAll('g').data(series).join('g')
+    .style('fill', (s) => pal.color(s.key === 'Everyone else' ? '' : s.key))
+    .style('opacity', (s) => (who && s.key !== who ? 0.35 : 1))
+    .selectAll('rect').data((s) => s).join('rect')
+    .attr('x', (q) => x(q.data.month)).attr('width', x.bandwidth())
+    .attr('y', (q) => y(q[1])).attr('height', (q) => Math.max(0, y(q[0]) - y(q[1])));
+  const tip = sa.tip(el);
+  const byMonth = new Map(d.data.map((r) => [r.month, r]));
+  svg.append('g').selectAll('rect').data(table).join('rect')
+    .attr('x', (r) => x(r.month) - x.step() * x.paddingInner() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.b - m.t)
+    .style('fill', 'transparent')
+    .on('mousemove', (ev, r) => {
+      const full = byMonth.get(r.month);
+      const parts = pal.list.filter((p) => full[p.member] > 0).sort((a, b) => full[b.member] - full[a.member])
+        .map((p) => `${p.member} ${sa.inr(full[p.member])} (${Math.round(full[p.member] / (full.total || 1) * 100)}%)`);
+      tip.show(ev, [`${sa.mon(r.month)}: ${sa.inr(full.total)} between ${full.people}`, ...parts]);
+    })
+    .on('mouseleave', () => tip.hide());
+  el.replaceChildren(svg.node(), el.querySelector(':scope > .sa-tip') || document.createElement('span'));
+});
+dash.draw('pm_head', (el) => {
+  const pal = sa.pmPalette();
+  const who = dash.params().who || '';
+  const tr = document.createElement('tr');
+  const th = (text, field, cls) => { const h = document.createElement('th'); h.textContent = text; h.dataset.field = field; if (cls) h.className = cls; tr.appendChild(h); return h; };
+  th('Month', 'month');
+  pal.list.forEach((m) => { const h = th(m.member + (m.current ? '' : ' (moved out)'), m.member, 'n'); if (m.member === who) h.classList.add('sa-hl'); });
+  th('Total', 'total', 'n'); th('People', 'people', 'n');
+  el.replaceChildren(tr);
+});
+dash.draw('pm_rows', (el) => {
+  const d = dash.data('person_months');
+  const pal = sa.pmPalette();
+  const cols = pal.list.length + 3;
+  if (d.status !== 'ok') return sa.failed(el, d, cols, 'the monthly split');
+  const rows = d.data.filter((r) => r.total > 0);
+  if (!rows.length || !pal.list.length) return sa.failed(el, { status: 'empty' }, cols, '');
+  const who = dash.params().who || '';
+  const max = d3.max(rows, (r) => d3.max(pal.list, (m) => r[m.member])) || 1;
+  el.replaceChildren(...rows.map((r) => {
+    const tr = document.createElement('tr'); tr.dataset.key = r.month;
+    sa.cell(tr, sa.mon(r.month));
+    pal.list.forEach((m) => {
+      const v = r[m.member];
+      const td = sa.cell(tr, v ? sa.inr(v) : '—', 'n' + (m.member === who ? ' sa-hl' : ''));
+      if (v) td.style.background = `color-mix(in srgb, ${dash.colors[0]} ${Math.round(5 + 40 * Math.sqrt(v / max))}%, transparent)`;
+    });
+    sa.cell(tr, sa.inr(r.total), 'n'); sa.cell(tr, String(r.people), 'n');
+    return tr;
+  }));
 });
 
 // ---------- tables ----------
