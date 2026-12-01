@@ -221,6 +221,19 @@ b71.store = (() => {
     </div>
   </section>
 
+  <section class="sa-section" id="category-years" data-needs-data hidden>
+    <h2>Each category, year by year</h2>
+    <p class="sa-small sa-muted">How each calendar year’s spending divided between categories, for the person chosen under “Amounts for”. This view ignores the period filter so every year is shown; the category picked above is highlighted. The first and last years are partial: the months each covers are in the table. Click a year to set the period to it.</p>
+    <div class="sa-legend" data-draw="cy_legend" data-source="year_cats"></div>
+    <div class="sa-chart" data-draw="cy_chart" data-source="category_years year_cats"></div>
+    <div class="sa-tablewrap">
+      <table class="sa-table sa-heat" data-source="category_years" data-row-key="year">
+        <thead data-draw="cy_head"></thead>
+        <tbody data-draw="cy_rows"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="sa-section" id="categories" data-needs-data hidden>
     <h2>Where it goes</h2>
     <div class="sa-grid2">
@@ -753,6 +766,55 @@ dash.calc('category_months', {
   },
 });
 
+dash.calc('year_cats', {
+  title: 'Categories across all years',
+  description: 'Every category with an amount in view over the whole export, biggest first. Follows the person filter, not the period or category.',
+  inputs: ['expenses'],
+  fn: (expenses) => {
+    const who = dash.params().who || '';
+    const m = new Map();
+    for (const r of expenses) {
+      const a = who ? Number(r['share ' + who] || 0) : r.cost;
+      if (a > 0.004) m.set(r.group, (m.get(r.group) || 0) + a);
+    }
+    return [...m].map(([group, amount]) => ({ group, amount: Math.round(amount) })).sort((a, b) => b.amount - a.amount);
+  },
+});
+
+dash.calc('category_years', {
+  title: 'Each category by year',
+  description: 'For each calendar year, newest first: the amount in view in every category, the year’s total, the months of it the export covers and the monthly average. Follows the person filter, not the period or category.',
+  inputs: ['expenses', 'year_cats'],
+  fn: (expenses, cats) => {
+    const who = dash.params().who || '';
+    const months = expenses.map((r) => r.month).sort();
+    if (!months.length) return [];
+    const first = months[0], last = months[months.length - 1];
+    const by = new Map();
+    for (const r of expenses) {
+      const a = who ? Number(r['share ' + who] || 0) : r.cost;
+      if (a <= 0.004) continue;
+      const y = r.month.slice(0, 4);
+      const o = by.get(y) || {};
+      o[r.group] = (o[r.group] || 0) + a;
+      by.set(y, o);
+    }
+    const out = [];
+    for (let y = +first.slice(0, 4); y <= +last.slice(0, 4); y++) {
+      const ys = String(y), o = by.get(ys) || {};
+      const f = ys + '-01' < first ? first : ys + '-01', t = ys + '-12' > last ? last : ys + '-12';
+      const row = { year: ys };
+      let total = 0;
+      cats.forEach((c) => { const v = Math.round(o[c.group] || 0); row[c.group] = v; total += v; });
+      row.total = total;
+      row.months = +t.slice(5, 7) - +f.slice(5, 7) + 1;
+      row.per_month = Math.round(total / row.months);
+      out.push(row);
+    }
+    return out.reverse();
+  },
+});
+
 dash.calc('biggest', {
   title: 'Biggest single expenses',
   description: 'The 15 largest expenses in view.',
@@ -1247,6 +1309,103 @@ dash.draw('cm_rows', (el) => {
       if (v) td.style.background = `color-mix(in srgb, ${dash.colors[0]} ${Math.round(5 + 40 * Math.sqrt(v / max))}%, transparent)`;
     });
     sa.cell(tr, sa.inr(r.total), 'n');
+    return tr;
+  }));
+});
+
+// ---------- each category by year ----------
+sa.cyPalette = () => {
+  const d = dash.data('year_cats');
+  const list = d.status === 'ok' ? d.data.map((r) => r.group) : [];
+  const top = list.slice(0, sa.TOP);
+  const map = new Map(top.map((n, i) => [n, dash.colors[i % dash.colors.length]]));
+  return { list, top, color: (n) => map.get(n) || 'var(--cds-chart-muted)', rest: list.length > top.length };
+};
+dash.draw('cy_legend', (el) => {
+  const pal = sa.cyPalette();
+  const items = pal.top.map((n) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = pal.color(n); s.append(i, n); return s; });
+  if (pal.rest) { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = pal.color(''); s.append(i, 'Everything else'); items.push(s); }
+  el.replaceChildren(...items);
+});
+dash.draw('cy_chart', (el) => {
+  const d = dash.data('category_years');
+  if (d.status !== 'ok') return sa.failed(el, d, 0, 'the yearly category split');
+  const pal = sa.cyPalette();
+  const rows = d.data.filter((r) => r.total > 0);
+  if (!rows.length || !pal.list.length) return sa.failed(el, { status: 'empty' }, 0, '');
+  const keys = [...pal.top, ...(pal.rest ? ['Everything else'] : [])];
+  const table = rows.map((r) => {
+    const o = { year: r.year };
+    keys.forEach((k) => { o[k] = 0; });
+    pal.list.forEach((n) => { o[pal.top.includes(n) ? n : 'Everything else'] += (r[n] || 0) / r.total; });
+    return o;
+  });
+  const series = d3.stack().keys(keys)(table);
+  const p = dash.params();
+  const cur = p.grp || '';
+  const curKey = cur ? (pal.top.includes(cur) ? cur : 'Everything else') : '';
+  const W = Math.max(280, el.clientWidth), bh = 26, m = { t: 4, r: 8, b: 24, l: 44 };
+  const H = m.t + m.b + rows.length * (bh + 8);
+  const y = d3.scaleBand().domain(rows.map((r) => r.year)).range([m.t, H - m.b]).paddingInner(0.25);
+  const x = d3.scaleLinear().domain([0, 1]).range([m.l, W - m.r]);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('role', 'img')
+    .attr('aria-label', `Each category’s share of spending in each year from ${rows[rows.length - 1].year} to ${rows[0].year}`);
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(W < 420 ? 4 : 5).tickSize(-(H - m.b - m.t)).tickFormat(d3.format('.0%')))
+    .call((s) => s.select('.domain').remove()).call((s) => s.selectAll('.tick line').attr('stroke-opacity', 0.6));
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).tickSize(0).tickPadding(8))
+    .call((s) => s.select('.domain').remove()).call((s) => s.selectAll('text').style('font-weight', (yr) => (yr === p.period ? 600 : null)));
+  svg.append('g').selectAll('g').data(series).join('g')
+    .style('fill', (s) => pal.color(s.key === 'Everything else' ? '' : s.key))
+    .style('opacity', (s) => (curKey && s.key !== curKey ? 0.35 : 1))
+    .selectAll('rect').data((s) => s).join('rect')
+    .attr('y', (q) => y(q.data.year)).attr('height', y.bandwidth())
+    .attr('x', (q) => x(q[0])).attr('width', (q) => Math.max(0, x(q[1]) - x(q[0])));
+  const tip = sa.tip(el);
+  const byYear = new Map(rows.map((r) => [r.year, r]));
+  svg.append('g').selectAll('rect').data(rows).join('rect')
+    .attr('x', 0).attr('width', W).attr('y', (r) => y(r.year) - y.step() * y.paddingInner() / 2).attr('height', y.step())
+    .style('fill', 'transparent').style('cursor', 'pointer')
+    .on('mousemove', (ev, r) => {
+      const full = byYear.get(r.year);
+      const parts = pal.list.filter((n) => full[n] > 0).sort((a, b) => full[b] - full[a])
+        .map((n) => `${n} ${sa.inr(full[n])} (${Math.round(full[n] / full.total * 100)}%)`);
+      tip.show(ev, [`${r.year}: ${sa.inr(full.total)} over ${full.months} month${full.months === 1 ? '' : 's'}`, ...parts]);
+    })
+    .on('mouseleave', () => tip.hide())
+    .on('click', (ev, r) => dash.setParams({ period: p.period === r.year ? null : r.year }));
+  el.replaceChildren(svg.node(), el.querySelector(':scope > .sa-tip') || document.createElement('span'));
+});
+dash.draw('cy_head', (el) => {
+  const pal = sa.cyPalette();
+  const cur = dash.params().grp || '';
+  const tr = document.createElement('tr');
+  const th = (text, field, cls) => { const h = document.createElement('th'); h.textContent = text; h.dataset.field = field; if (cls) h.className = cls; tr.appendChild(h); return h; };
+  th('Year', 'year');
+  pal.list.forEach((n) => { const h = th(n, n, 'n'); if (n === cur) h.classList.add('sa-hl'); });
+  th('Total', 'total', 'n'); th('Months', 'months', 'n'); th('Per month', 'per_month', 'n');
+  el.replaceChildren(tr);
+});
+dash.draw('cy_rows', (el) => {
+  const d = dash.data('category_years');
+  const pal = sa.cyPalette();
+  const cols = pal.list.length + 4;
+  if (d.status !== 'ok') return sa.failed(el, d, cols, 'the yearly category split');
+  const rows = d.data.filter((r) => r.total > 0);
+  if (!rows.length || !pal.list.length) return sa.failed(el, { status: 'empty' }, cols, '');
+  const p = dash.params();
+  const cur = p.grp || '';
+  const max = d3.max(rows, (r) => d3.max(pal.list, (n) => r[n])) || 1;
+  el.replaceChildren(...rows.map((r) => {
+    const tr = document.createElement('tr'); tr.dataset.key = r.year;
+    const yc = sa.cell(tr, r.year + (r.months < 12 ? ' (part)' : ''), r.year === p.period ? 'sa-hl' : '');
+    yc.style.cursor = 'pointer'; yc.title = 'Set the period to ' + r.year;
+    yc.addEventListener('click', () => dash.setParams({ period: p.period === r.year ? null : r.year }));
+    pal.list.forEach((n) => {
+      const v = r[n];
+      const td = sa.cell(tr, v ? sa.inr(v) : '—', 'n' + (n === cur ? ' sa-hl' : ''));
+      if (v) td.style.background = `color-mix(in srgb, ${dash.colors[0]} ${Math.round(5 + 40 * Math.sqrt(v / max))}%, transparent)`;
+    });
+    sa.cell(tr, sa.inr(r.total), 'n'); sa.cell(tr, String(r.months), 'n'); sa.cell(tr, sa.inr(r.per_month), 'n');
     return tr;
   }));
 });
