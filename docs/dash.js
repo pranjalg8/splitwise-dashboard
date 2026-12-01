@@ -70,7 +70,7 @@
   }
 
   window.dash = {
-    colors: ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)'],
+    colors: ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'],
     loader(name, def) { loaders.set(name, def.fn); },
     calc(name, def) { calcs.set(name, { inputs: def.inputs || [], fn: def.fn }); update(); },
     draw(name, fn) { if (fn) { draws.set(name, fn); update(); } else redraw(name); },
